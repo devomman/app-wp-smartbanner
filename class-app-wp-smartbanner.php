@@ -559,7 +559,7 @@ class App_WP_Smartbanner {
 		}
 
 		$offset = $this->get_option( 'widget_display_position_offset' );
-		if ( ! is_string( $offset ) || ! preg_match( '/^-?(?:0|[1-9]\d{0,3})(?:\.\d+)?(?:px|em|rem|%)$/', $offset ) ) {
+		if ( ! is_string( $offset ) || ! preg_match( '/^-?0$|^-?(?:(?:0|[1-9]\d{0,3})(?:\.\d+)?|\.\d+)(?:px|em|rem|%)$/', $offset ) ) {
 			$offset = '0px';
 		}
 
