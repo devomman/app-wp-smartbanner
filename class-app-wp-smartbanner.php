@@ -594,8 +594,10 @@ class App_WP_Smartbanner {
 	/**
 	 * Print one smartbanner meta tag when the value is safe to publish.
 	 *
-	 * The banner script copies these values into HTML, so text is reduced to
-	 * plain text before it is escaped for the attribute.
+	 * smartbanner.js reads these attributes with getAttribute(), which decodes
+	 * entities once, then copies the strings into markup with outerHTML. Text
+	 * is entity-encoded for that second parse, then encoded again for the
+	 * meta attribute, so quotes and tags cannot break out of the banner.
 	 *
 	 * @since 1.0
 	 *
@@ -615,7 +617,12 @@ class App_WP_Smartbanner {
 		}
 
 		if ( 'text' === $context ) {
-			$content = esc_attr( wp_strip_all_tags( $content ) );
+			$content = html_entity_decode( $content, ENT_QUOTES, 'UTF-8' );
+			$content = trim( wp_strip_all_tags( $content ) );
+			if ( '' === $content ) {
+				return;
+			}
+			$content = esc_attr( esc_html( $content ) );
 		} else {
 			$content = esc_url( $content );
 			if ( 'css-url' === $context && preg_match( '/[()"\'\\\\]/', $content ) ) {
