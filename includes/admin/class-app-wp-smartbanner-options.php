@@ -34,6 +34,7 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 		$this->smartbanner_options = is_array( $stored ) ? $stored : array();
 		add_action( 'admin_menu', array( $this, 'smartbanner_add_plugin_page' ) );
 		add_action( 'admin_init', array( $this, 'smartbanner_page_init' ) );
+		add_action( 'admin_enqueue_scripts', array( $this, 'smartbanner_admin_scripts' ) );
 	}
 
 	/**
@@ -286,7 +287,7 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 		$offset = isset( $input['widget_display_position_offset'] ) ? trim( (string) $input['widget_display_position_offset'] ) : '';
 		if ( '' === $offset ) {
 			$sanitary_values['widget_display_position_offset'] = '0px';
-		} elseif ( preg_match( '/^-?(?:0|[1-9]\d{0,3})(?:\.\d+)?(?:px|em|rem|%)$/', $offset ) ) {
+		} elseif ( $this->is_safe_css_offset( $offset ) ) {
 			$sanitary_values['widget_display_position_offset'] = $offset;
 		} else {
 			$sanitary_values['widget_display_position_offset'] = '0px';
@@ -592,6 +593,43 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 		return '';
 	}
 
+
+	/**
+	 * Load the field-toggle script on the Smartbanner settings screen.
+	 *
+	 * The bootstrap class still checks an old admin hook, so this screen
+	 * enqueues the script itself. WordPress ignores a second enqueue of the
+	 * same handle.
+	 *
+	 * @param string $hook Current admin page hook.
+	 * @return void
+	 */
+	public function smartbanner_admin_scripts( $hook ) {
+		if ( 'toplevel_page_app-wp-smartbanner-settings' !== $hook ) {
+			return;
+		}
+
+		$suffix = ( defined( 'SCRIPT_DEBUG' ) && SCRIPT_DEBUG ) ? '' : '.min';
+		wp_enqueue_script(
+			'smartbanner-admin',
+			plugin_dir_url( dirname( __DIR__, 2 ) . '/app-wp-smartbanner.php' ) . 'assets/js/smartbanner-admin' . $suffix . '.js',
+			array( 'jquery' ),
+			$this->version,
+			true
+		);
+	}
+
+	/**
+	 * Whether an offset is a safe CSS length.
+	 *
+	 * Unitless zero is valid. Lengths may start with a decimal point, as in .5rem.
+	 *
+	 * @param string $offset Offset value.
+	 * @return bool
+	 */
+	private function is_safe_css_offset( $offset ) {
+		return 1 === preg_match( '/^-?0$|^-?(?:(?:0|[1-9]\d{0,3})(?:\.\d+)?|\.\d+)(?:px|em|rem|%)$/', $offset );
+	}
 
 	/**
 	 * Plain-text option keys.
