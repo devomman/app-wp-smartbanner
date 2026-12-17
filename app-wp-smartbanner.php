@@ -16,21 +16,17 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
 }
 
-// Require the main class.
-require_once 'class-app-wp-smartbanner.php';
+// Require the main class from this plugin directory, not the process working directory.
+require_once __DIR__ . '/class-app-wp-smartbanner.php';
 
 /**
- * App_WP_Smartbanner
- *
- * The main function responsible for returning the one true acf Instance to functions everywhere.
- * Use this function like you would a global variable, except without needing to declare the global.
+ * Return the shared plugin instance.
  *
  * Example: <?php $app_wp_smartbanner = app_wp_smartbanner(); ?>
  *
- * @date    08/12/2023
- * @since   1.0
+ * @since 1.0
  *
- * @return  App_WP_Smartbanner
+ * @return App_WP_Smartbanner
  */
 function app_wp_smartbanner() {
 	global $app_wp_smartbanner;

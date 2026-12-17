@@ -1,9 +1,13 @@
 <?php
 /**
- * Description of what this module (or file) is doing.
+ * Front-end smart banner bootstrap.
  *
  * @package App_WP_Smartbanner
  */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
 
 /**
  * Class App_WP_Smartbanner
@@ -106,26 +110,28 @@ class App_WP_Smartbanner {
 	 */
 	public function initialize() {
 
+		$plugin_file = __DIR__ . '/app-wp-smartbanner.php';
+
 		// Define constants.
 		$this->define( 'APP_WP_SMARTBANNER', true );
-		$this->define( 'APP_WP_SMARTBANNER_PATH', plugin_dir_path( __FILE__ ) );
-		$this->define( 'APP_WP_SMARTBANNER_BASENAME', plugin_basename( __FILE__ ) );
+		$this->define( 'APP_WP_SMARTBANNER_PATH', plugin_dir_path( $plugin_file ) );
+		$this->define( 'APP_WP_SMARTBANNER_BASENAME', plugin_basename( $plugin_file ) );
 		$this->define( 'APP_WP_SMARTBANNER_VERSION', $this->version );
 
-		// Define settings.
+		// Define settings. The display name is translated on init, after translations can load.
 		$this->settings = array(
-			'name'     => _x( 'WP Smartbanner', 'backend', 'app-wp-smartbanner' ),
-			'slug'     => dirname( APP_WP_SMARTBANNER ),
+			'name'     => 'WP Smartbanner',
+			'slug'     => dirname( APP_WP_SMARTBANNER_BASENAME ),
 			'version'  => APP_WP_SMARTBANNER_VERSION,
 			'basename' => APP_WP_SMARTBANNER_BASENAME,
 			'path'     => APP_WP_SMARTBANNER_PATH,
-			'file'     => __FILE__,
-			'url'      => plugin_dir_url( __FILE__ ),
+			'file'     => $plugin_file,
+			'url'      => plugin_dir_url( $plugin_file ),
 		);
 
 		// Include admin.
 		if ( is_admin() ) {
-			require_once 'includes/admin/class-app-wp-smartbanner-options.php';
+			require_once __DIR__ . '/includes/admin/class-app-wp-smartbanner-options.php';
 			new App_WP_Smartbanner_Options();
 		}
 
@@ -136,7 +142,7 @@ class App_WP_Smartbanner {
 		add_action( 'admin_enqueue_scripts', array( $this, 'smartbanner_admin_scripts' ), 10 );
 
 		// Filters.
-		add_filter( 'plugin_action_links_app-wp-smartbanner/app-wp-smartbanner.php', array( $this, 'add_plugin_page_settings_link' ), 10, 1 );
+		add_filter( 'plugin_action_links_' . APP_WP_SMARTBANNER_BASENAME, array( $this, 'add_plugin_page_settings_link' ), 10, 1 );
 	}
 
 	/**
@@ -150,9 +156,9 @@ class App_WP_Smartbanner {
 	 */
 	public function add_plugin_page_settings_link( $links ) {
 		$links[] = sprintf(
-			'<a href="%s">%s</a>',
-			admin_url( 'admin.php?page=app-wp-smartbanner-settings' ),
-			_x( 'Configuration', 'backend', 'app-wp-smartbanner' )
+			'<a href="%1$s">%2$s</a>',
+			esc_url( admin_url( 'admin.php?page=app-wp-smartbanner-settings' ) ),
+			esc_html( _x( 'Configuration', 'backend', 'app-wp-smartbanner' ) )
 		);
 		return $links;
 	}
@@ -166,18 +172,19 @@ class App_WP_Smartbanner {
 	 * @return  void
 	 */
 	public function smartbanner_scripts() {
-		if ( $this->has_setting( 'url' ) ) {
-			wp_enqueue_style( 'smartbanner', $this->get_setting( 'url' ) . 'assets/css/smartbanner.min.css', array(), $this->get_setting( 'version' ) );
-			wp_enqueue_script( 'smartbanner', $this->get_setting( 'url' ) . 'assets/js/smartbanner.min.js', array(), $this->get_setting( 'version' ), true );
-
-			// Add custom postioning css.
-			$custom_css = sprintf(
-				'.smartbanner{%s: %s !important;}',
-				esc_html( $this->get_option( 'widget_display_position' ) ),
-				esc_html( $this->get_option( 'widget_display_position_offset' ) )
-			);
-			wp_add_inline_style( 'smartbanner', $custom_css );
+		if ( ! $this->has_setting( 'url' ) || ! $this->is_banner_active() ) {
+			return;
 		}
+
+		$suffix = $this->asset_suffix();
+		wp_enqueue_style( 'smartbanner', $this->get_setting( 'url' ) . 'assets/css/smartbanner' . $suffix . '.css', array(), $this->get_setting( 'version' ) );
+		wp_enqueue_script( 'smartbanner', $this->get_setting( 'url' ) . 'assets/js/smartbanner' . $suffix . '.js', array(), $this->get_setting( 'version' ), true );
+
+		/*
+		 * The bundled stylesheet pins the banner with `top: 0` and a fixed height.
+		 * Adding `bottom` alone is over-constrained, so the opposite edge is cleared.
+		 */
+		wp_add_inline_style( 'smartbanner', $this->get_banner_position_css() );
 	}
 
 	/**
@@ -190,9 +197,17 @@ class App_WP_Smartbanner {
 	 * @return  void
 	 */
 	public function smartbanner_admin_scripts( $hook ) {
-		if ( 'toplevel_page_smartbanner' === $hook && $this->has_setting( 'url' ) ) {
-			wp_enqueue_script( 'smartbanner-admin', $this->get_setting( 'url' ) . 'assets/js/smartbanner-admin.min.js', array( 'jquery' ), $this->get_setting( 'version' ), true );
+		if ( 'toplevel_page_app-wp-smartbanner-settings' !== $hook || ! $this->has_setting( 'url' ) ) {
+			return;
 		}
+
+		wp_enqueue_script(
+			'smartbanner-admin',
+			$this->get_setting( 'url' ) . 'assets/js/smartbanner-admin' . $this->asset_suffix() . '.js',
+			array( 'jquery' ),
+			$this->get_setting( 'version' ),
+			true
+		);
 	}
 
 	/**
@@ -207,37 +222,33 @@ class App_WP_Smartbanner {
 
 		$platforms = array();
 
-		if ( $this->has_option( 'show_on_ios' ) ) {
-			$platforms[] = 'ios';
-			foreach ( $this->ios_meta as $key => $option ) {
-				if ( $this->has_option( $option ) ) {
-					printf( '<meta name="%s" content="%s">%s', esc_html( $key ), esc_html( $this->get_option( $option ) ), PHP_EOL );
-				}
+		if ( $this->is_platform_ready( 'show_on_ios', 'apple_app_store_url', 'apple_app_store_icon_url' ) ) {
+			$platforms['ios'] = $this->ios_meta;
+		}
+
+		if ( $this->is_platform_ready( 'show_on_android', 'google_play_store_url', 'google_play_store_icon_url' ) ) {
+			$platforms['android'] = $this->android_meta;
+		}
+
+		if ( empty( $platforms ) ) {
+			return;
+		}
+
+		echo "<!-- Start SmartBanner configuration -->\n";
+		$this->print_smartbanner_meta( 'smartbanner:disable-positioning', 'true' );
+
+		foreach ( $this->general_meta as $name => $option ) {
+			$this->print_smartbanner_meta( $name, $this->get_option( $option ) );
+		}
+
+		foreach ( $platforms as $metas ) {
+			foreach ( $metas as $name => $option ) {
+				$this->print_smartbanner_meta( $name, $this->get_option( $option ), $this->meta_context_for_option( $option ) );
 			}
 		}
 
-		if ( $this->has_option( 'show_on_android' ) ) {
-			$platforms[] = 'android';
-			foreach ( $this->android_meta as $key => $option ) {
-				if ( $this->has_option( $option ) ) {
-					printf( '<meta name="%s" content="%s">%s', esc_html( $key ), esc_html( $this->get_option( $option ) ), PHP_EOL );
-				}
-			}
-		}
-
-		if ( ! empty( $platforms ) ) {
-			echo '<!-- Start SmartBanner configuration -->' . PHP_EOL;
-			echo '<meta name="smartbanner:disable-positioning" content="true">' . PHP_EOL;
-			foreach ( $this->general_meta as $key => $option ) {
-				if ( $this->has_option( $option ) ) {
-					printf( '<meta name="%s" content="%s">%s', esc_html( $key ), esc_html( $this->get_option( $option ) ), PHP_EOL );
-				}
-			}
-			printf( '<meta name="smartbanner:enabled-platforms" content="%s">%s', implode( ',', array_map( 'esc_html', $platforms ) ), PHP_EOL );
-			echo '<meta name="smartbanner:disable-positioning" content="true">';
-			echo '<!-- End SmartBanner configuration -->' . PHP_EOL;
-		}
-
+		$this->print_smartbanner_meta( 'smartbanner:enabled-platforms', implode( ',', array_keys( $platforms ) ) );
+		echo "<!-- End SmartBanner configuration -->\n";
 	}
 
 	/**
@@ -258,8 +269,12 @@ class App_WP_Smartbanner {
 		// Load textdomain file.
 		$this->app_wp_smartbanner_load_textdomain();
 
-		// Define options.
-		$this->options = get_option( 'app_wp_smartbanner_options_fields' );
+		// Translated after init so WordPress 6.7+ does not load the text domain too early.
+		$this->settings['name'] = _x( 'WP Smartbanner', 'backend', 'app-wp-smartbanner' );
+
+		// Define options. get_option() is false until the setting has been saved.
+		$stored_options = get_option( 'app_wp_smartbanner_options_fields', array() );
+		$this->options  = is_array( $stored_options ) ? $stored_options : array();
 
 		// Set translations for default values.
 		self::$defaults = array(
@@ -369,7 +384,7 @@ class App_WP_Smartbanner {
 	 * @return  boolean
 	 */
 	public function has_option( $name ) {
-		return isset( $this->options[ $name ] );
+		return is_array( $this->options ) && isset( $this->options[ $name ] );
 	}
 
 	/**
@@ -382,11 +397,10 @@ class App_WP_Smartbanner {
 	 * @return  mixed
 	 */
 	public function get_option( $name ) {
-		$value = isset( $this->options[ $name ] ) ? $this->options[ $name ] : null;
-		if ( empty( $value ) && isset( self::$defaults[ $name ] ) ) {
-			return self::$defaults[ $name ];
+		if ( ! is_array( $this->options ) || ! isset( $this->options[ $name ] ) || '' === $this->options[ $name ] || null === $this->options[ $name ] ) {
+			return isset( self::$defaults[ $name ] ) ? self::$defaults[ $name ] : null;
 		}
-		return $value;
+		return $this->options[ $name ];
 	}
 
 	/**
@@ -431,6 +445,193 @@ class App_WP_Smartbanner {
 		$name                     = strtolower( $class );
 		$this->instances[ $name ] = $instance;
 		return $instance;
+	}
+
+	/**
+	 * Use the unminified assets when SCRIPT_DEBUG is on.
+	 *
+	 * @since 1.0
+	 *
+	 * @return string
+	 */
+	private function asset_suffix() {
+		if ( defined( 'SCRIPT_DEBUG' ) && SCRIPT_DEBUG ) {
+			return '';
+		}
+		return '.min';
+	}
+
+	/**
+	 * Stored string option, or an empty string when it is missing.
+	 *
+	 * @since 1.0
+	 *
+	 * @param string $name Option key.
+	 * @return string
+	 */
+	private function get_raw_option( $name ) {
+		if ( ! $this->has_option( $name ) || ! is_string( $this->options[ $name ] ) ) {
+			return '';
+		}
+		return $this->options[ $name ];
+	}
+
+	/**
+	 * Whether a platform checkbox is checked.
+	 *
+	 * The checkbox value is the same string as its option key.
+	 *
+	 * @since 1.0
+	 *
+	 * @param string $flag Option key.
+	 * @return bool
+	 */
+	private function is_platform_enabled( $flag ) {
+		return $this->get_raw_option( $flag ) === $flag;
+	}
+
+	/**
+	 * Whether a stored URL can be published.
+	 *
+	 * Icon URLs are placed in a CSS url(), so parentheses and quotes are rejected.
+	 *
+	 * @since 1.0
+	 *
+	 * @param string $option  Option key.
+	 * @param bool   $css_url True for icon URLs.
+	 * @return bool
+	 */
+	private function has_safe_url( $option, $css_url = false ) {
+		$url = esc_url( $this->get_raw_option( $option ) );
+		if ( '' === $url ) {
+			return false;
+		}
+		if ( $css_url && preg_match( '/[()"\'\\\\]/', $url ) ) {
+			return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Whether a platform has the store and icon URLs required to render.
+	 *
+	 * @since 1.0
+	 *
+	 * @param string $flag     Platform checkbox key.
+	 * @param string $url_key  Store URL option key.
+	 * @param string $icon_key Icon URL option key.
+	 * @return bool
+	 */
+	private function is_platform_ready( $flag, $url_key, $icon_key ) {
+		return $this->is_platform_enabled( $flag )
+			&& $this->has_safe_url( $url_key )
+			&& $this->has_safe_url( $icon_key, true );
+	}
+
+	/**
+	 * Whether at least one platform can render a banner.
+	 *
+	 * smartbanner.js throws when it is loaded with no configuration.
+	 *
+	 * @since 1.0
+	 *
+	 * @return bool
+	 */
+	private function is_banner_active() {
+		return $this->is_platform_ready( 'show_on_ios', 'apple_app_store_url', 'apple_app_store_icon_url' )
+			|| $this->is_platform_ready( 'show_on_android', 'google_play_store_url', 'google_play_store_icon_url' );
+	}
+
+	/**
+	 * CSS that places the fixed banner on the selected screen edge.
+	 *
+	 * Position and offset are restricted to a safe subset. Anything else falls
+	 * back to the bottom edge so a stored value cannot break out of the declaration.
+	 *
+	 * @since 1.0
+	 *
+	 * @return string
+	 */
+	private function get_banner_position_css() {
+		$position = $this->get_option( 'widget_display_position' );
+		if ( ! in_array( $position, array( 'top', 'bottom' ), true ) ) {
+			$position = 'bottom';
+		}
+
+		$offset = $this->get_option( 'widget_display_position_offset' );
+		if ( ! is_string( $offset ) || ! preg_match( '/^-?(?:0|[1-9]\d{0,3})(?:\.\d+)?(?:px|em|rem|%)$/', $offset ) ) {
+			$offset = '0px';
+		}
+
+		$opposite = ( 'top' === $position ) ? 'bottom' : 'top';
+
+		return sprintf(
+			'.smartbanner{%1$s:%2$s !important;%3$s:auto !important;}',
+			$position,
+			$offset,
+			$opposite
+		);
+	}
+
+	/**
+	 * Context used when escaping a meta value.
+	 *
+	 * @since 1.0
+	 *
+	 * @param string $option Option key.
+	 * @return string text, url, or css-url.
+	 */
+	private function meta_context_for_option( $option ) {
+		if ( false !== strpos( $option, 'icon_url' ) ) {
+			return 'css-url';
+		}
+		if ( false !== strpos( $option, '_url' ) ) {
+			return 'url';
+		}
+		return 'text';
+	}
+
+	/**
+	 * Print one smartbanner meta tag when the value is safe to publish.
+	 *
+	 * The banner script copies these values into HTML, so text is reduced to
+	 * plain text before it is escaped for the attribute.
+	 *
+	 * @since 1.0
+	 *
+	 * @param string $name    Meta name.
+	 * @param mixed  $content Meta content.
+	 * @param string $context text, url, or css-url.
+	 * @return void
+	 */
+	private function print_smartbanner_meta( $name, $content, $context = 'text' ) {
+		if ( ! is_scalar( $content ) ) {
+			return;
+		}
+
+		$content = trim( (string) $content );
+		if ( '' === $content ) {
+			return;
+		}
+
+		if ( 'text' === $context ) {
+			$content = esc_attr( wp_strip_all_tags( $content ) );
+		} else {
+			$content = esc_url( $content );
+			if ( 'css-url' === $context && preg_match( '/[()"\'\\\\]/', $content ) ) {
+				return;
+			}
+		}
+
+		if ( '' === $content ) {
+			return;
+		}
+
+		printf(
+			'<meta name="%1$s" content="%2$s">' . "\n",
+			esc_attr( $name ),
+			$content
+		);
 	}
 
 }
