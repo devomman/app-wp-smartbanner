@@ -1,12 +1,16 @@
 <?php
 /**
- * Description of what this module (or file) is doing.
+ * Settings page for the smart banner.
  *
  * @package App_WP_Smartbanner
  */
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 /**
- * Class App_WP_Smartbanner
+ * Class App_WP_Smartbanner_Options
  */
 class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 
@@ -26,7 +30,8 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 	 * @return  void
 	 */
 	public function __construct() {
-		$this->smartbanner_options = get_option( 'app_wp_smartbanner_options_fields' );
+		$stored                    = get_option( 'app_wp_smartbanner_options_fields', array() );
+		$this->smartbanner_options = is_array( $stored ) ? $stored : array();
 		add_action( 'admin_menu', array( $this, 'smartbanner_add_plugin_page' ) );
 		add_action( 'admin_init', array( $this, 'smartbanner_page_init' ) );
 	}
@@ -59,7 +64,11 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 	 *
 	 * @return  void
 	 */
-	public function smartbanner_create_admin_page() { ?>
+	public function smartbanner_create_admin_page() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Sorry, you are not allowed to manage these settings.', 'app-wp-smartbanner' ) );
+		}
+		?>
 		<div class="wrap">
 			<h2><?php echo esc_html( _x( 'Smartbanner', 'backend', 'app-wp-smartbanner' ) ); ?></h2>
 			<p><?php echo esc_html( _x( 'Customize the smartbanner settings.', 'backend', 'app-wp-smartbanner' ) ); ?></p>
@@ -88,7 +97,12 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 		register_setting(
 			'smartbanner_option_group',
 			'app_wp_smartbanner_options_fields',
-			array( $this, 'smartbanner_sanitize' )
+			array(
+				'type'              => 'array',
+				'sanitize_callback' => array( $this, 'smartbanner_sanitize' ),
+				'default'           => array(),
+				'show_in_rest'      => false,
+			)
 		);
 
 		add_settings_section(
@@ -140,7 +154,7 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 
 		add_settings_field(
 			'show_on_ios',
-			_x( 'Show on iOs', 'backend', 'app-wp-smartbanner' ),
+			_x( 'Show on iOS', 'backend', 'app-wp-smartbanner' ),
 			array( $this, 'show_on_ios_callback' ),
 			'smartbanner-admin',
 			'smartbanner_setting_section'
@@ -230,66 +244,74 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 	 * @return array $sanitary_values The sanitized values.
 	 */
 	public function smartbanner_sanitize( $input ) {
+		if ( ! is_array( $input ) ) {
+			return array();
+		}
+
 		$sanitary_values = array();
-		if ( isset( $input['app_name'] ) ) {
-			$sanitary_values['app_name'] = esc_html( $input['app_name'] );
+
+		foreach ( $this->text_option_keys() as $key ) {
+			if ( ! isset( $input[ $key ] ) || is_array( $input[ $key ] ) ) {
+				continue;
+			}
+			/*
+			 * Earlier versions stored esc_html() output, so "&" was saved as "&amp;".
+			 * Decode once before stripping tags so a normal save repairs that value.
+			 */
+			$text                    = html_entity_decode( (string) $input[ $key ], ENT_QUOTES, 'UTF-8' );
+			$sanitary_values[ $key ] = sanitize_text_field( $text );
 		}
 
-		if ( isset( $input['author_name'] ) ) {
-			$sanitary_values['author_name'] = esc_html( $input['author_name'] );
+		foreach ( $this->url_option_keys() as $key ) {
+			if ( ! isset( $input[ $key ] ) || is_array( $input[ $key ] ) ) {
+				continue;
+			}
+			$url                     = html_entity_decode( trim( (string) $input[ $key ] ), ENT_QUOTES, 'UTF-8' );
+			$sanitary_values[ $key ] = esc_url_raw( $url );
 		}
 
-		if ( isset( $input['price'] ) ) {
-			$sanitary_values['price'] = esc_html( $input['price'] );
+		if ( isset( $input['show_on_ios'] ) && 'show_on_ios' === $input['show_on_ios'] ) {
+			$sanitary_values['show_on_ios'] = 'show_on_ios';
 		}
 
-		if ( isset( $input['view_label'] ) ) {
-			$sanitary_values['view_label'] = esc_html( $input['view_label'] );
+		if ( isset( $input['show_on_android'] ) && 'show_on_android' === $input['show_on_android'] ) {
+			$sanitary_values['show_on_android'] = 'show_on_android';
 		}
 
-		if ( isset( $input['close_label'] ) ) {
-			$sanitary_values['close_label'] = esc_html( $input['close_label'] );
+		$position = isset( $input['widget_display_position'] ) ? (string) $input['widget_display_position'] : 'bottom';
+		$sanitary_values['widget_display_position'] = in_array( $position, array( 'top', 'bottom' ), true )
+			? $position
+			: 'bottom';
+
+		$offset = isset( $input['widget_display_position_offset'] ) ? trim( (string) $input['widget_display_position_offset'] ) : '';
+		if ( '' === $offset ) {
+			$sanitary_values['widget_display_position_offset'] = '0px';
+		} elseif ( preg_match( '/^-?(?:0|[1-9]\d{0,3})(?:\.\d+)?(?:px|em|rem|%)$/', $offset ) ) {
+			$sanitary_values['widget_display_position_offset'] = $offset;
+		} else {
+			$sanitary_values['widget_display_position_offset'] = '0px';
+			add_settings_error(
+				'app_wp_smartbanner_options_fields',
+				'invalid_offset',
+				__( 'Display offset must be a CSS length such as 0px, 1rem, or 10%. The offset was reset to 0px.', 'app-wp-smartbanner' ),
+				'error'
+			);
 		}
 
-		if ( isset( $input['show_on_ios'] ) ) {
-			$sanitary_values['show_on_ios'] = $input['show_on_ios'];
-		}
-
-		if ( isset( $input['apple_app_store_url'] ) ) {
-			$sanitary_values['apple_app_store_url'] = esc_html( $input['apple_app_store_url'] );
-		}
-
-		if ( isset( $input['apple_app_store_icon_url'] ) ) {
-			$sanitary_values['apple_app_store_icon_url'] = esc_html( $input['apple_app_store_icon_url'] );
-		}
-
-		if ( isset( $input['apple_app_store_tagline'] ) ) {
-			$sanitary_values['apple_app_store_tagline'] = esc_html( $input['apple_app_store_tagline'] );
-		}
-
-		if ( isset( $input['show_on_android'] ) ) {
-			$sanitary_values['show_on_android'] = $input['show_on_android'];
-		}
-
-		if ( isset( $input['google_play_store_url'] ) ) {
-			$sanitary_values['google_play_store_url'] = esc_html( $input['google_play_store_url'] );
-		}
-
-		if ( isset( $input['google_play_store_icon_url'] ) ) {
-			$sanitary_values['google_play_store_icon_url'] = esc_html( $input['google_play_store_icon_url'] );
-		}
-
-		if ( isset( $input['google_play_store_tagline'] ) ) {
-			$sanitary_values['google_play_store_tagline'] = esc_html( $input['google_play_store_tagline'] );
-		}
-
-		if ( isset( $input['widget_display_position'] ) ) {
-			$sanitary_values['widget_display_position'] = esc_html( $input['widget_display_position'] );
-		}
-
-		if ( isset( $input['widget_display_position_offset'] ) ) {
-			$sanitary_values['widget_display_position_offset'] = esc_html( $input['widget_display_position_offset'] );
-		}
+		$this->require_platform_urls(
+			$sanitary_values,
+			'show_on_ios',
+			'apple_app_store_url',
+			'apple_app_store_icon_url',
+			__( 'Enter an App Store URL and icon URL before enabling the iOS banner.', 'app-wp-smartbanner' )
+		);
+		$this->require_platform_urls(
+			$sanitary_values,
+			'show_on_android',
+			'google_play_store_url',
+			'google_play_store_icon_url',
+			__( 'Enter a Play Store URL and icon URL before enabling the Android banner.', 'app-wp-smartbanner' )
+		);
 
 		return $sanitary_values;
 	}
@@ -317,7 +339,7 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 	public function app_name_callback() {
 		printf(
 			'<input class="regular-text" type="text" name="app_wp_smartbanner_options_fields[app_name]" id="app_name" placeholder="%s" value="%s">',
-			$this->get_default( 'app_name' ),
+			esc_attr( $this->get_default( 'app_name' ) ),
 			! empty( $this->smartbanner_options['app_name'] ) ? esc_attr( $this->smartbanner_options['app_name'] ) : ''
 		);
 	}
@@ -333,7 +355,7 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 	public function author_name_callback() {
 		printf(
 			'<input class="regular-text" type="text" name="app_wp_smartbanner_options_fields[author_name]" id="author_name" placeholder="%s" value="%s">',
-			$this->get_default( 'author_name' ),
+			esc_attr( $this->get_default( 'author_name' ) ),
 			! empty( $this->smartbanner_options['author_name'] ) ? esc_attr( $this->smartbanner_options['author_name'] ) : ''
 		);
 	}
@@ -349,7 +371,7 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 	public function price_callback() {
 		printf(
 			'<input class="regular-text" type="text" name="app_wp_smartbanner_options_fields[price]" id="price" placeholder="%s" value="%s">',
-			$this->get_default( 'price' ),
+			esc_attr( $this->get_default( 'price' ) ),
 			! empty( $this->smartbanner_options['price'] ) ? esc_attr( $this->smartbanner_options['price'] ) : ''
 		);
 	}
@@ -365,7 +387,7 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 	public function view_label_callback() {
 		printf(
 			'<input class="regular-text" type="text" name="app_wp_smartbanner_options_fields[view_label]" id="view_label" placeholder="%s" value="%s">',
-			$this->get_default( 'view_label' ),
+			esc_attr( $this->get_default( 'view_label' ) ),
 			! empty( $this->smartbanner_options['view_label'] ) ? esc_attr( $this->smartbanner_options['view_label'] ) : ''
 		);
 	}
@@ -381,7 +403,7 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 	public function close_label_callback() {
 		printf(
 			'<input class="regular-text" type="text" name="app_wp_smartbanner_options_fields[close_label]" id="close_label" placeholder="%s" value="%s">',
-			$this->get_default( 'close_label' ),
+			esc_attr( $this->get_default( 'close_label' ) ),
 			! empty( $this->smartbanner_options['close_label'] ) ? esc_attr( $this->smartbanner_options['close_label'] ) : ''
 		);
 	}
@@ -395,9 +417,11 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 	 * @return void
 	 */
 	public function show_on_ios_callback() {
+		$enabled = isset( $this->smartbanner_options['show_on_ios'] ) && 'show_on_ios' === $this->smartbanner_options['show_on_ios'];
 		printf(
-			'<input type="checkbox" name="app_wp_smartbanner_options_fields[show_on_ios]" id="show_on_ios" value="show_on_ios" %s> <label for="show_on_ios">Show the smartbanner on iOS devices?</label>',
-			( ! empty( $this->smartbanner_options['show_on_ios'] ) && 'show_on_ios' === $this->smartbanner_options['show_on_ios'] ) ? 'checked' : ''
+			'<input type="checkbox" name="app_wp_smartbanner_options_fields[show_on_ios]" id="show_on_ios" value="show_on_ios"%1$s> <label for="show_on_ios">%2$s</label>',
+			checked( $enabled, true, false ),
+			esc_html( _x( 'Show the smartbanner on iOS devices?', 'backend', 'app-wp-smartbanner' ) )
 		);
 	}
 
@@ -411,8 +435,8 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 	 */
 	public function apple_app_store_url_callback() {
 		printf(
-			'<input class="large-text" type="url" name="app_wp_smartbanner_options_fields[apple_app_store_url]" id="apple_app_store_url" placeholder="%s" value="%s" required>',
-			$this->get_default( 'apple_app_store_url' ),
+			'<input class="large-text" type="url" name="app_wp_smartbanner_options_fields[apple_app_store_url]" id="apple_app_store_url" placeholder="%s" value="%s">',
+			esc_attr( $this->get_default( 'apple_app_store_url' ) ),
 			! empty( $this->smartbanner_options['apple_app_store_url'] ) ? esc_attr( $this->smartbanner_options['apple_app_store_url'] ) : ''
 		);
 	}
@@ -427,8 +451,8 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 	 */
 	public function apple_app_store_icon_url_callback() {
 		printf(
-			'<input class="large-text" type="url" name="app_wp_smartbanner_options_fields[apple_app_store_icon_url]" id="apple_app_store_icon_url" placeholder="%s" value="%s" required>',
-			$this->get_default( 'apple_app_store_icon_url' ),
+			'<input class="large-text" type="url" name="app_wp_smartbanner_options_fields[apple_app_store_icon_url]" id="apple_app_store_icon_url" placeholder="%s" value="%s">',
+			esc_attr( $this->get_default( 'apple_app_store_icon_url' ) ),
 			! empty( $this->smartbanner_options['apple_app_store_icon_url'] ) ? esc_attr( $this->smartbanner_options['apple_app_store_icon_url'] ) : ''
 		);
 	}
@@ -444,7 +468,7 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 	public function apple_app_store_tagline_callback() {
 		printf(
 			'<input class="regular-text" type="text" name="app_wp_smartbanner_options_fields[apple_app_store_tagline]" id="apple_app_store_tagline" placeholder="%s" value="%s">',
-			$this->get_default( 'apple_app_store_tagline' ),
+			esc_attr( $this->get_default( 'apple_app_store_tagline' ) ),
 			! empty( $this->smartbanner_options['apple_app_store_tagline'] ) ? esc_attr( $this->smartbanner_options['apple_app_store_tagline'] ) : ''
 		);
 	}
@@ -458,9 +482,11 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 	 * @return void
 	 */
 	public function show_on_android_callback() {
+		$enabled = isset( $this->smartbanner_options['show_on_android'] ) && 'show_on_android' === $this->smartbanner_options['show_on_android'];
 		printf(
-			'<input type="checkbox" name="app_wp_smartbanner_options_fields[show_on_android]" id="show_on_android" value="show_on_android" %s> <label for="show_on_android">Show the smartbanner on Android devices?</label>',
-			( ! empty( $this->smartbanner_options['show_on_android'] ) && 'show_on_android' === $this->smartbanner_options['show_on_android'] ) ? 'checked' : ''
+			'<input type="checkbox" name="app_wp_smartbanner_options_fields[show_on_android]" id="show_on_android" value="show_on_android"%1$s> <label for="show_on_android">%2$s</label>',
+			checked( $enabled, true, false ),
+			esc_html( _x( 'Show the smartbanner on Android devices?', 'backend', 'app-wp-smartbanner' ) )
 		);
 	}
 
@@ -474,8 +500,8 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 	 */
 	public function google_play_store_url_callback() {
 		printf(
-			'<input class="large-text" type="url" name="app_wp_smartbanner_options_fields[google_play_store_url]" id="google_play_store_url" placeholder="%s" value="%s" required>',
-			$this->get_default( 'google_play_store_url' ),
+			'<input class="large-text" type="url" name="app_wp_smartbanner_options_fields[google_play_store_url]" id="google_play_store_url" placeholder="%s" value="%s">',
+			esc_attr( $this->get_default( 'google_play_store_url' ) ),
 			! empty( $this->smartbanner_options['google_play_store_url'] ) ? esc_attr( $this->smartbanner_options['google_play_store_url'] ) : ''
 		);
 	}
@@ -490,8 +516,8 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 	 */
 	public function google_play_store_icon_url_callback() {
 		printf(
-			'<input class="large-text" type="url" name="app_wp_smartbanner_options_fields[google_play_store_icon_url]" id="google_play_store_icon_url" placeholder="%s" value="%s" required>',
-			$this->get_default( 'google_play_store_icon_url' ),
+			'<input class="large-text" type="url" name="app_wp_smartbanner_options_fields[google_play_store_icon_url]" id="google_play_store_icon_url" placeholder="%s" value="%s">',
+			esc_attr( $this->get_default( 'google_play_store_icon_url' ) ),
 			! empty( $this->smartbanner_options['google_play_store_icon_url'] ) ? esc_attr( $this->smartbanner_options['google_play_store_icon_url'] ) : ''
 		);
 	}
@@ -507,7 +533,7 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 	public function google_play_store_tagline_callback() {
 		printf(
 			'<input class="regular-text" type="text" name="app_wp_smartbanner_options_fields[google_play_store_tagline]" id="google_play_store_tagline" placeholder="%s" value="%s">',
-			$this->get_default( 'google_play_store_tagline' ),
+			esc_attr( $this->get_default( 'google_play_store_tagline' ) ),
 			! empty( $this->smartbanner_options['google_play_store_tagline'] ) ? esc_attr( $this->smartbanner_options['google_play_store_tagline'] ) : ''
 		);
 	}
@@ -545,7 +571,7 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 	public function widget_display_position_offset_callback() {
 		printf(
 			'<input class="small-text" type="text" name="app_wp_smartbanner_options_fields[widget_display_position_offset]" id="widget_display_position_offset" placeholder="%s" value="%s">',
-			$this->get_default( 'widget_display_position_offset' ),
+			esc_attr( $this->get_default( 'widget_display_position_offset' ) ),
 			! empty( $this->smartbanner_options['widget_display_position_offset'] ) ? esc_attr( $this->smartbanner_options['widget_display_position_offset'] ) : ''
 		);
 	}
@@ -564,6 +590,59 @@ class App_WP_Smartbanner_Options extends App_WP_Smartbanner {
 			return parent::$defaults[ $key ];
 		}
 		return '';
+	}
+
+
+	/**
+	 * Plain-text option keys.
+	 *
+	 * @return string[]
+	 */
+	private function text_option_keys() {
+		return array(
+			'app_name',
+			'author_name',
+			'price',
+			'view_label',
+			'close_label',
+			'apple_app_store_tagline',
+			'google_play_store_tagline',
+		);
+	}
+
+	/**
+	 * URL option keys.
+	 *
+	 * @return string[]
+	 */
+	private function url_option_keys() {
+		return array(
+			'apple_app_store_url',
+			'apple_app_store_icon_url',
+			'google_play_store_url',
+			'google_play_store_icon_url',
+		);
+	}
+
+	/**
+	 * Turn a platform off and report an error when its URLs are missing.
+	 *
+	 * @param array  $values   Sanitized values, passed by reference.
+	 * @param string $flag     Platform checkbox key.
+	 * @param string $url_key  Store URL key.
+	 * @param string $icon_key Icon URL key.
+	 * @param string $message  Admin notice.
+	 * @return void
+	 */
+	private function require_platform_urls( &$values, $flag, $url_key, $icon_key, $message ) {
+		if ( empty( $values[ $flag ] ) ) {
+			return;
+		}
+		if ( ! empty( $values[ $url_key ] ) && ! empty( $values[ $icon_key ] ) ) {
+			return;
+		}
+		unset( $values[ $flag ] );
+		add_settings_error( 'app_wp_smartbanner_options_fields', $flag . '_incomplete', $message, 'error' );
 	}
 
 }
