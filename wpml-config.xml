@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wpml-config>
+    <!--
+        WPML Configuration for App WP Smartbanner v2.0
+        Registers plugin options stored in wp_options as translatable strings.
+        Strings are auto-registered dynamically via wpml_register_single_string in class-app-wp-smartbanner.php.
+        This file documents the string context for WPML String Translation admin.
+    -->
+    <strings>
+        <!-- Context: app-wp-smartbanner -->
+        <string name="smartbanner_app_name"
+                domain="app-wp-smartbanner"
+                context="app-wp-smartbanner"
+                wrap-tag="" />
+        <string name="smartbanner_author_name"
+                domain="app-wp-smartbanner"
+                context="app-wp-smartbanner"
+                wrap-tag="" />
+        <string name="smartbanner_price"
+                domain="app-wp-smartbanner"
+                context="app-wp-smartbanner"
+                wrap-tag="" />
+        <string name="smartbanner_view_label"
+                domain="app-wp-smartbanner"
+                context="app-wp-smartbanner"
+                wrap-tag="" />
+        <string name="smartbanner_close_label"
+                domain="app-wp-smartbanner"
+                context="app-wp-smartbanner"
+                wrap-tag="" />
+        <string name="smartbanner_apple_app_store_tagline"
+                domain="app-wp-smartbanner"
+                context="app-wp-smartbanner"
+                wrap-tag="" />
+        <string name="smartbanner_google_play_store_tagline"
+                domain="app-wp-smartbanner"
+                context="app-wp-smartbanner"
+                wrap-tag="" />
+        <string name="smartbanner_huawei_app_gallery_tagline"
+                domain="app-wp-smartbanner"
+                context="app-wp-smartbanner"
+                wrap-tag="" />
+    </strings>
+</wpml-config>

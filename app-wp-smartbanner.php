@@ -2,12 +2,17 @@
 /**
  * Plugin Name: App WP Smart Banner
  * Plugin URI: https://github.com/devomman/app-wp-smartbanner
- * Description: Customisable App Smart banner for iOS and Android.
- * Version: 1.0
+ * Description: Customisable App Smart banner for iOS, Android, and Huawei AppGallery. Supports RTL, WPML, custom colors, and WooCommerce HPOS.
+ * Version: 2.3
  * Author: Muhammad Omman (@devomman)
  * Author URI: https://github.com/devomman
  * Text Domain: app-wp-smartbanner
  * Domain Path: /languages
+ * Requires at least: 6.4
+ * Tested up to: 6.8
+ * Requires PHP: 7.4
+ * WC requires at least: 8.0
+ * WC tested up to: 9.8
  *
  * @package App_WP_Smartbanner
  */
@@ -16,8 +21,21 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
 }
 
-// Require the main class.
-require_once 'class-app-wp-smartbanner.php';
+/**
+ * Declare WooCommerce HPOS (High Performance Order Storage / Custom Order Tables) compatibility.
+ * This plugin does not use order data, so it is fully compatible.
+ */
+add_action(
+	'before_woocommerce_init',
+	function () {
+		if ( class_exists( \Automattic\WooCommerce\Utilities\FeaturesUtil::class ) ) {
+			\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'custom_order_tables', __FILE__, true );
+		}
+	}
+);
+
+// Require the main class from this plugin directory, not the process working directory.
+require_once __DIR__ . '/class-app-wp-smartbanner.php';
 
 /**
  * App_WP_Smartbanner

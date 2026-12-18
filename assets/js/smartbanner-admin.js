@@ -41,7 +41,11 @@ var ios_enabled,
       var $row = $field.parent().parent();
 
       if (ios[field]) {
-        $field.attr("required", ios_enabled);
+        if (ios_enabled) {
+          $field.attr("required", "required");
+        } else {
+          $field.removeAttr("required");
+        }
       }
 
       if (ios_enabled) {
@@ -58,7 +62,11 @@ var ios_enabled,
       var $row = $field.parent().parent();
 
       if (android[field]) {
-        $field.attr("required", android_enabled);
+        if (android_enabled) {
+          $field.attr("required", "required");
+        } else {
+          $field.removeAttr("required");
+        }
       }
 
       if (android_enabled) {
